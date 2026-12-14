@@ -1,6 +1,5 @@
 // COE 502 PageRank - shared pieces used by all three programs:
 // the graph structure, the edge-list loader, command-line parsing and output.
-// See docs/graph-format.md for the file format and the CSR layout.
 #pragma once
 
 #include <cstdint>

@@ -2,13 +2,6 @@
 
 Serial and OpenMP PageRank in C++ (d = 0.85, ranks start at 1/N, double-buffered ranks, dangling-node rank spread evenly over all nodes).
 
-## Report workflow
-
-Step-by-step, copy-paste guides from a fresh server to the finished report:
-[Q1 speedup & efficiency](docs/Q1.md) (setup + benchmark) · [Q2 serial fraction](docs/Q2.md) ·
-[Q3 architectural analysis](docs/Q3.md) · [Q4 plots](docs/Q4.md) · [Q5 final report](docs/Q5.md).
-`uv run scripts/report_tables.py <section>` prints each report table as Markdown.
-
 ## Prerequisites
 
 You need a C++17 compiler with OpenMP, `make`, `bash` and [uv](https://docs.astral.sh/uv/). Every Python script runs with `uv run scripts/<name>.py`; uv reads the dependencies listed at the top of each script (e.g. matplotlib) and installs them by itself, so no pip or system Python packages are needed.
@@ -146,7 +139,6 @@ src/        graph.hpp/.cpp (loader + incoming CSR), serial.cpp, parallel.cpp,
             parallel_opt.cpp (optimized extra), thread_times.hpp (profiling)
 scripts/    setup.sh (prerequisites), validate.py, correctness.sh, imbalance.sh, plot_thread_times.py,
             benchmark.sh, plot_results.py, report_tables.py
-docs/       Q1.md - Q5.md (report steps)
 datasets/   tiny_dangling.txt (provided graphs: /workspace/coe502/datasets or ../datasets)
 results/    correctness.csv, convergence.csv, thread_times.csv,
             raw_timings.csv + system_info.txt (benchmark.sh), summary.csv (plot_results.py)
