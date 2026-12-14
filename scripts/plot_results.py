@@ -140,7 +140,7 @@ def plot_scaling(rows, serial, ds, out):
         ax[1].plot(ps, ps, color="gray", ls="--", lw=1, label="ideal")
         ax[2].axhline(1.0, color="gray", ls="--", lw=1, label="ideal")
     titles = ["Execution time (median)", "Speedup  T1/Tp", "Efficiency  Sp/p",
-              "Karp–Flatt serial fraction"]
+              "Effective serial fraction e"]
     ylabels = ["time (s)", "speedup", "efficiency", "e"]
     for a, title, yl in zip(ax, titles, ylabels):
         a.set_title(title, fontsize=10)
