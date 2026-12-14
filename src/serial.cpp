@@ -1,7 +1,7 @@
 // COE 502 PageRank - serial baseline.
 //
 // This is the reference for correctness (the OpenMP ranks are compared to its
-// ranks) and for speed (T1 in speedup = T1 / Tp). See docs/algorithm.md.
+// ranks) and for speed (T1 in speedup = T1 / Tp).
 //
 // Each iteration computes, for every node v:
 //
