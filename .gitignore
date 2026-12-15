@@ -17,3 +17,7 @@ datasets/pr_*.txt
 __pycache__/
 .vscode/
 .DS_Store
+
+# Experiment scripts: timestamped copies of replaced results, rejected runs
+results/*.bak-*.csv
+results/*.failed.csv

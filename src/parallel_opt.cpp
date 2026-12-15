@@ -10,8 +10,14 @@
 //    This split is balanced with zero per-iteration scheduling cost.
 //    (Computed once from in_offsets before timing, like the CSR itself.)
 //
-// 2. One parallel region for the whole run instead of 2 fork/joins per
-//    iteration. Threads stay alive; one barrier + one `single` per iteration.
+// 2. One persistent parallel region for the whole timed computation instead
+//    of 2 fork/joins per iteration. Threads stay alive. This removes the
+//    repeated region creation/termination, NOT the synchronization: every
+//    iteration still has two barriers, the explicit `omp barrier` and the
+//    implicit barrier at the end of the `single`. Inside the `single`, one
+//    thread combines the P thread-local partial results (max change and
+//    dangling mass) in O(P), then swaps the buffers and tests convergence in
+//    O(1). That O(P) reduction is serial work in every iteration.
 //
 // 3. Fused phases. While writing new rank nr[v], the thread also writes
 //    v's next contribution cn[v] = nr[v] / outdeg(v) and accumulates the next
@@ -113,9 +119,12 @@ int main(int argc, char **argv) {
 #ifdef PROFILE_THREADS
             busy[t].v += omp_get_wtime() - ts;
 #endif
+            // Barrier 1 (explicit): every thread has finished its range and
+            // published part_mc / part_dang before one thread combines them.
 #pragma omp barrier
 #pragma omp single
             {
+                // Serial O(P) reduction over the thread-local partial results.
                 double m = 0.0, dn = 0.0;
                 for (int i = 0; i < P; ++i) {
                     m = std::max(m, part_mc[i].v);
@@ -123,11 +132,12 @@ int main(int argc, char **argv) {
                 }
                 max_change = m;
                 dangling = dn;
+                // O(1): swap the buffers and test convergence.
                 std::swap(r, nr);
                 std::swap(c, cn);
                 ++iters;
                 done = (iters >= opt.max_iters) || (opt.tol > 0.0 && max_change < opt.tol);
-            }  // implicit barrier: everyone sees the swap and `done`
+            }  // Barrier 2 (implicit, end of `single`): everyone sees the swap and `done`
             if (done) break;
         }
     }
