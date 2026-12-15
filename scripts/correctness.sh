@@ -2,17 +2,17 @@
 # Correctness experiment: serial vs OpenMP ranks on the small graphs
 # (plus the dangling-node test), for 1-16 threads, static / dynamic,64,
 # and the optimized edge-balanced version.
-# Writes results/correctness.csv. Run from the repo root after `make`.
+# Writes results/correctness.csv (or $OUT). Run from the repo root after `make`.
 set -euo pipefail
 
 . "$(dirname "$0")/data_dir.sh"   # DATA = /workspace/coe502/datasets on the server, else ../datasets
 TOL=${TOL:-1e-10}
 MAX_ITERS=${MAX_ITERS:-100}
-OUT=results/correctness.csv
+OUT=${OUT:-results/correctness.csv}   # OUT=<file> keeps the committed results untouched
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
-mkdir -p results
+mkdir -p "$(dirname "$OUT")"
 echo "dataset,threads,schedule,iters,max_change,rank_sum,max_abs_diff_vs_serial,result" > "$OUT"
 
 for g in tiny_dangling pr_u10k_100k pr_s10k_100k; do

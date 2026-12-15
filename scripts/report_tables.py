@@ -12,12 +12,12 @@ Sections:
   system       machine the timings ran on          (results/system_info.txt)
   datasets     graph sizes and skew                 (reads the graph files in $DATA)
   correctness  serial vs OpenMP rank comparison     (results/correctness.csv)
-  convergence  iterations to converge, rank sum     (results/convergence.csv)
+  convergence  iterations to converge, median time  (results/convergence.csv)
   speedup      time / speedup / efficiency per P    (results/raw_timings.csv)
   knee         where more threads stop helping      (results/raw_timings.csv)
   karpflatt    Karp-Flatt serial fraction per P     (results/raw_timings.csv)
   sweep        dynamic chunk-size sweep             (results/raw_timings.csv)
-  imbalance    per-thread busy / idle summary       (results/thread_times.csv)
+  imbalance    median load imbalance over the runs  (results/thread_times.csv)
   bandwidth    effective memory bandwidth per P     (raw_timings + graph headers)
   all          everything above
 
@@ -32,6 +32,8 @@ from collections import defaultdict
 from statistics import median
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import summarize_convergence as conv  # noqa: E402
+import summarize_thread_times as tt  # noqa: E402
 from plot_results import MAIN, dataset_sort_key, load, split_name, summarize  # noqa: E402
 
 # Same rule as scripts/data_dir.sh: the course server path if it exists, else ../datasets.
@@ -177,21 +179,50 @@ def s_correctness():
                      len(par), f"{npass}/{len(par)}", f"{worst:.1e}"))
     table(["Graph", "Iterations", "Final max change", "Rank sum (serial)",
            "OpenMP runs compared", "PASS", "Largest rank difference"], rows)
-    print("_OpenMP runs: 1, 2, 4, 8, 16 threads × static, dynamic,64, edge-balanced; "
-          "tolerance 1e-10._\n")
+    print("_OpenMP runs: 1, 2, 4, 8, 16 threads × static, dynamic,64, edge-balanced. "
+          "Stopping tolerance 1e-10; PASS = largest rank difference vs serial ≤ 1e-12 "
+          "(scripts/validate.py default)._\n")
 
 
 def s_convergence():
-    print("### Convergence with the stopping rule (tol = 1e-10)\n")
+    print("### Convergence with the stopping rule (tol = 1e-10, at most 100 iterations)\n")
     path = os.path.join(RESULTS, "convergence.csv")
     if not need(path):
         return
-    with open(path) as f:
-        rows = [r.split(",") for r in f.read().split("\n") if r.strip()]
-    rows = [r for r in rows if r[0] != "impl"]
-    table(["Version", "Graph", "Threads", "Schedule", "Iterations", "Final max change",
-           "Rank sum", "Time (s)"],
-          [(r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]) for r in rows])
+    rows, legacy, problems = conv.load(path)
+    for p in problems:
+        print(f"_warning: {p}_\n")
+    summary = sorted(conv.aggregate(rows), key=lambda s: dataset_sort_key(s["dataset"]))
+    out = []
+    for s in summary:
+        it = s["min_iters"] if s["min_iters"] == s["max_iters"] else \
+            f"{s['min_iters']}–{s['max_iters']}"
+        out.append((s["dataset"], LABEL.get(s["version"], s["version"]), s["threads"], s["runs"],
+                    it, f"{s['median_time_s']:.6f}", f"{s['min_time_s']:.6f}",
+                    f"{s['max_time_s']:.6f}", f"{s['max_final_change']:.3e}",
+                    f"{s['max_rank_sum_error']:.1e}"))
+    table(["Graph", "Version", "Threads", "Runs", "Iterations", "Median time (s)",
+           "Min time (s)", "Max time (s)", "Largest final max change",
+           "Largest \\|rank sum − 1\\|"], out)
+    if legacy:
+        print("_**Single-run data** (older file without a run column): every time is one "
+              "measurement, not a median. Repeat with `make convergence`._\n")
+    else:
+        print("_Times are the median, minimum and maximum over the runs. "
+              "Iterations = range over the runs._\n")
+    for note in conv.iteration_notes(summary):
+        print(f"_Note: {note}._\n")
+    vpath = os.path.join(RESULTS, "convergence_validation.csv")
+    if not legacy and os.path.exists(vpath):
+        with open(vpath) as f:
+            v = list(csv.DictReader(f))
+        par = [r for r in v if r["result"] != "REF"]
+        npass = sum(r["result"] == "PASS" for r in par)
+        worst = max((float(r["max_abs_diff_vs_serial"] or 0) for r in par), default=0.0)
+        conv_n = sum(r["status"] == "converged" for r in v)
+        print(f"_Validation: {conv_n}/{len(v)} runs met the tolerance; {npass}/{len(par)} OpenMP "
+              f"runs match the serial ranks of the same round (largest difference "
+              f"{worst:.1e})._\n")
 
 
 def s_speedup():
@@ -298,23 +329,33 @@ def s_imbalance():
     path = os.path.join(RESULTS, "thread_times.csv")
     if not need(path):
         return
-    by = defaultdict(list)
-    with open(path) as f:
-        for r in csv.DictReader(f):
-            by[(r["dataset"], r["schedule"], r["threads"], r["iters"])].append(r)
+    runs, legacy, problems = tt.load(path)
+    rows, bad = tt.aggregate(runs)
+    for p in problems + bad:
+        print(f"_warning: {p}_\n")
+
+    def span(r, field, spec):
+        v = [m[field] for m in r["per_run"]]
+        return f"{min(v):{spec}}–{max(v):{spec}}"
+
     out = []
-    for (ds, sch, p, it), rs in sorted(by.items(), key=lambda kv: dataset_sort_key(kv[0][0])):
-        busy = [float(r["busy_s"]) for r in rs]
-        loop = float(rs[0]["loop_s"])
-        mean = sum(busy) / len(busy)
-        idle = sum(float(r["idle_s"]) for r in rs) / (loop * len(rs)) if loop else 0
-        out.append((ds, LABEL.get(sch, sch.replace("-", ",")), p, it, f"{loop:.3f}",
-                    f"{max(busy):.3f}", f"{mean:.3f}", f"{max(busy) / mean:.2f}",
-                    f"{100 * idle:.0f}%"))
-    table(["Graph", "Schedule", "P", "Iterations", "Loop time (s)", "Max busy (s)",
-           "Mean busy (s)", "Max / mean", "Avg not-busy share"], out)
-    print("_Busy = time a thread spends in its share of the rank-update loop. Not-busy = the "
-          "rest of the timed loop: waiting at the barrier, plus phase 1 and fork/join in "
+    for r in sorted(rows, key=lambda r: dataset_sort_key(r["dataset"])):
+        sch = r["version"]
+        out.append((r["dataset"], LABEL.get(sch, sch.replace("-", ",")), r["threads"], r["iters"],
+                    r["runs"], f"{r['median_loop_s']:.3f}", span(r, "loop_s", ".3f"),
+                    f"{r['median_imbalance_ratio']:.2f}", span(r, "ratio", ".2f"),
+                    f"{r['median_busy_share_pct']:.0f}%",
+                    f"{100 - r['median_busy_share_pct']:.0f}%"))
+    table(["Graph", "Schedule", "P", "Iterations", "Runs", "Median loop time (s)",
+           "Loop time min–max (s)", "Median max / mean", "Max / mean min–max",
+           "Median mean-busy share", "Median not-busy share"], out)
+    if legacy:
+        print("_**Single-run data** (older file without a run column): each value is one "
+              "measurement, not a median. Repeat with `make imbalance`._\n")
+    print("_Busy = time a thread spends in its share of the rank-update loop. Per run: "
+          "max / mean = max(B_i) / mean(B_i), mean-busy share = mean(B_i) / loop time; the table "
+          "gives the median of these per-run values (runs are never pooled). Not-busy = "
+          "100% − mean-busy share: waiting at the barrier, plus phase 1 and fork/join in "
           "parallel.cpp. Max / mean = 1.00 means perfectly balanced._\n")
 
 
